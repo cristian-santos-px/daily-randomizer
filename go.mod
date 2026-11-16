@@ -1,4 +1,4 @@
-module daily-randomizer
+module github.com/octaviobarbosa/daily-randomizer
 
 go 1.26.0
 

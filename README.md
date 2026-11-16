@@ -4,11 +4,17 @@ Sorteia quem apresenta a daily. Uma roleta gira na tela; você gira com o mouse 
 
 O vencedor é decidido pelo servidor, não pelo gesto: ninguém consegue "mirar" na roleta.
 
+![Roleta da daily](docs/screenshot.png)
+
 ## Como usar
 
 ```sh
+git clone https://github.com/octaviobarbosa/daily-randomizer.git
+cd daily-randomizer
 make run
 ```
+
+Veja os [requisitos](#requisitos) antes de rodar.
 
 O servidor abre a roleta (<http://127.0.0.1:3030>) numa janela própria assim que sobe: Chrome, Chromium, Brave ou Edge em modo app, sem abas nem barra de endereço. Sem nenhum deles, abre o navegador padrão com `xdg-open`; sem tela, só avisa no log.
 
@@ -127,3 +133,7 @@ web/           tela (HTML, CSS e JS puro com canvas)
 webtest/       testes da lógica da tela (Node)
 *_test.go      testes do servidor
 ```
+
+## Licença
+
+[MIT](LICENSE)
