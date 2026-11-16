@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pessoas da daily</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <div class="glow glow-a"></div>
+  <div class="glow glow-b"></div>
+  <header class="top">
+    <h1>Pessoas</h1>
+    <a href="/">Voltar ao sorteio</a>
+  </header>
+  <main class="people">
+    <form id="add-form" autocomplete="off">
+      <input id="add-name" type="text" placeholder="Nome" aria-label="Nome da pessoa">
+      <button type="submit">Adicionar</button>
+    </form>
+    <p id="add-error" class="notice" role="alert"></p>
+    <p id="people-empty" class="muted"></p>
+    <ul id="people-list"></ul>
+  </main>
+  <script type="module" src="/assets/pessoas.js"></script>
+</body>
+</html>

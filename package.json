@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "TZ=America/Sao_Paulo node --test webtest/"
+  }
+}

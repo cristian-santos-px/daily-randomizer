@@ -1,0 +1,7 @@
+daily.db
+.checks
+.tasks
+.claude
+bin/
+.playwright-mcp
+daily.zip

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roleta da daily</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <div class="glow glow-a"></div>
+  <div class="glow glow-b"></div>
+  <header class="top">
+    <h1>Roleta da daily</h1>
+    <a href="/pessoas">Gerenciar pessoas</a>
+  </header>
+  <main class="layout">
+    <section class="stage">
+      <canvas id="wheel" width="560" height="560" aria-label="Roleta de sorteio"></canvas>
+      <button id="draw" type="button">Sortear</button>
+      <div class="sound">
+        <button id="mute" type="button" aria-pressed="false" aria-label="Silenciar" title="Silenciar"></button>
+        <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+      </div>
+      <details class="sound-settings">
+        <summary>Personalizar sons</summary>
+        <div class="sound-row">
+          <label for="result-sound">Som do sorteio</label>
+          <select id="result-sound"></select>
+          <button id="result-test" class="small" type="button">Testar</button>
+        </div>
+        <div class="sound-row">
+          <label for="sound-file">Enviar som</label>
+          <input id="sound-file" type="file" accept=".mp3,.wav,.ogg">
+        </div>
+        <p id="sound-status" class="muted" role="status"></p>
+        <p class="muted hint">mp3, wav ou ogg, até 5 MB. Os sons ficam na pasta <code>sons</code>, ao lado do programa.</p>
+      </details>
+      <p id="notice" class="notice" role="status"></p>
+    </section>
+    <aside class="history">
+      <h2>Últimos sorteados</h2>
+      <p id="history-message" class="muted"></p>
+      <ol id="history-list"></ol>
+    </aside>
+  </main>
+  <div id="overlay" class="overlay" hidden>
+    <canvas id="confetti"></canvas>
+    <div class="card" role="dialog" aria-live="polite">
+      <div class="overlay-emoji" aria-hidden="true">🎉</div>
+      <p class="overlay-name" id="overlay-name"></p>
+      <p class="overlay-message" id="overlay-message"></p>
+      <button id="overlay-close" type="button">Fechar</button>
+    </div>
+  </div>
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>
