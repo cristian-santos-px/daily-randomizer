@@ -148,10 +148,15 @@ web/           tela (HTML, CSS e JS puro com canvas)
   logic.js     lógica da roleta, sem DOM (é o que os testes de Node cobrem)
   app.js       desenho no canvas e eventos do mouse
   smoke.js     fumaça do modo turbo (canvas)
+  skid.mp3     derrapagem do modo turbo
   sound.js     o "tic" de cada pino, a derrapagem, o som do sorteio e o volume (Web Audio)
 webtest/       testes da lógica da tela (Node)
 *_test.go      testes do servidor
 ```
+
+## Créditos
+
+O som da derrapagem (`web/skid.mp3`) é um trecho de [Braking Car Sound Effect](https://www.youtube.com/watch?v=352TQrQTwyc), do canal Sound Effects & Templates, publicado como "No copyright. Free download and use".
 
 ## Licença
 

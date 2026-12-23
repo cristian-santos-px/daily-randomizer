@@ -4,8 +4,7 @@ const TICK_SECONDS = 0.04;
 const TICK_FADE = 0.004;
 const SILENCE = 0.0001;
 const FILE_GAIN = 0.8;
-const SKID_SECONDS = 0.95;
-const SKID_SQUEALS = [980, 1045, 1490];
+const SKID_URL = '/assets/skid.mp3';
 
 export const RESULT_PRESETS = [
   { id: 'fanfarra', name: 'Fanfarra', type: 'triangle', gain: 0.25, notes: [[523.25, 0, 0.14], [659.25, 0.14, 0.14], [783.99, 0.28, 0.14], [1046.5, 0.42, 0.7]] },
@@ -33,24 +32,42 @@ export function unlockSound() {
     bus.connect(context.destination);
   }
   if (context.state === 'suspended') context.resume();
+  loadAudio(SKID_URL);
 }
 
-export function loadSound(file) {
+function loadAudio(url) {
   if (!context) return Promise.resolve(null);
-  if (!buffers.has(file)) {
-    const loading = fetch(`/api/sounds/${encodeURIComponent(file)}`)
+  if (!buffers.has(url)) {
+    const loading = fetch(url)
       .then((response) => {
         if (!response.ok) throw new Error(String(response.status));
         return response.arrayBuffer();
       })
       .then((data) => context.decodeAudioData(data))
       .catch(() => {
-        buffers.delete(file);
+        buffers.delete(url);
         return null;
       });
-    buffers.set(file, loading);
+    buffers.set(url, loading);
   }
-  return buffers.get(file);
+  return buffers.get(url);
+}
+
+const soundUrl = (file) => `/api/sounds/${encodeURIComponent(file)}`;
+
+export const loadSound = (file) => loadAudio(soundUrl(file));
+
+function playAudio(url) {
+  loadAudio(url).then((buffer) => {
+    if (!buffer || !ready()) return;
+    const gain = context.createGain();
+    const source = context.createBufferSource();
+    gain.gain.value = FILE_GAIN;
+    source.buffer = buffer;
+    source.connect(gain);
+    gain.connect(bus);
+    source.start();
+  });
 }
 
 function ready() {
@@ -79,66 +96,11 @@ export function playResultSound(choice) {
     return;
   }
   if (!choice.startsWith('file:')) return;
-  loadSound(choice.slice(5)).then((buffer) => {
-    if (!buffer || !ready()) return;
-    const gain = context.createGain();
-    const source = context.createBufferSource();
-    gain.gain.value = FILE_GAIN;
-    source.buffer = buffer;
-    source.connect(gain);
-    gain.connect(bus);
-    source.start();
-  });
-}
-
-function skidNoise() {
-  const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * SKID_SECONDS), context.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-  const source = context.createBufferSource();
-  source.buffer = buffer;
-  return source;
-}
-
-function skidBand(from, to, q, peak, start) {
-  const filter = context.createBiquadFilter();
-  const gain = context.createGain();
-  const end = start + SKID_SECONDS;
-  filter.type = 'bandpass';
-  filter.Q.value = q;
-  filter.frequency.setValueAtTime(from, start);
-  filter.frequency.exponentialRampToValueAtTime(to, end);
-  gain.gain.setValueAtTime(SILENCE, start);
-  gain.gain.exponentialRampToValueAtTime(peak, start + 0.03);
-  gain.gain.setValueAtTime(peak, start + SKID_SECONDS * 0.8);
-  gain.gain.exponentialRampToValueAtTime(SILENCE, end);
-  filter.connect(gain);
-  gain.connect(bus);
-  return filter;
+  playAudio(soundUrl(choice.slice(5)));
 }
 
 export function playSkid() {
-  if (!ready()) return;
-  const start = context.currentTime;
-  const end = start + SKID_SECONDS;
-  const noise = skidNoise();
-  const wobble = context.createGain();
-  const rubber = skidBand(2600, 1100, 0.8, 0.35, start);
-  const squeal = skidBand(1700, 1000, 2.5, 0.3, start);
-  wobble.gain.value = 260;
-  noise.connect(rubber);
-  noise.connect(wobble);
-  SKID_SQUEALS.forEach((hz) => {
-    const oscillator = context.createOscillator();
-    oscillator.type = 'sawtooth';
-    oscillator.frequency.setValueAtTime(hz * 1.15, start);
-    oscillator.frequency.exponentialRampToValueAtTime(hz * 0.72, end);
-    wobble.connect(oscillator.frequency);
-    oscillator.connect(squeal);
-    oscillator.start(start);
-    oscillator.stop(end);
-  });
-  noise.start(start);
+  if (ready()) playAudio(SKID_URL);
 }
 
 export function playTick() {
