@@ -46,6 +46,15 @@ Funciona no Linux, testado com o Chrome. O terminal de reserva pode ser `gnome-t
 - Feche o painel de parabéns com **Fechar** ou `Esc`.
 - Só um giro por vez, e há **10 s de intervalo** depois que o giro termina: o botão e o arrasto ficam desligados com o aviso "Próximo sorteio em N s". Quem manda é o servidor, então recarregar a página não burla o intervalo (a tela só descobre quanto falta ao tentar sortear).
 
+### Modos de giro
+
+A cada giro, o servidor sorteia um de 4 modos, com a mesma chance para cada um. O modo muda só a animação, nunca a chance de alguém ganhar.
+
+- **Normal** – perde velocidade devagar até parar.
+- **Turbo** – acelera por 5 s até soltar fumaça e freia de uma vez, com som de derrapagem. Quem pede menos movimento no sistema não vê a fumaça.
+- **Segundo giro** – quase para em um nome, gira de novo e para em outro.
+- **Volta** – passa do sorteado, quase para no nome seguinte e volta um nome.
+
 ### Pessoas
 
 - **Desativar** tira a pessoa da roleta, mas ela continua na lista.
@@ -95,8 +104,17 @@ Os sons enviados ficam na pasta `sons`, ao lado do binário (a pasta é criada n
 
 1. O navegador envia a velocidade de soltura, o ângulo em que a roleta estava e a lista de pessoas que ele está vendo.
 2. O servidor soma à rotação do gesto (`velocidade² / 600`) um valor secreto sorteado entre 0° e 360° (fonte criptográfica, nunca enviado ao navegador). Esse valor torna o ponto de parada imprevisível. Por isso nada que o navegador envia (velocidade, ângulo ou gesto) muda a chance de alguém ganhar, e quem aciona o sorteio não escolhe o vencedor. O ângulo tem de estar entre 0° e 360° (fora disso, `400 INVALID_ANGLE`), e a conta o reduz a uma volta antes de somar. O intervalo de 10 s entre sorteios dificulta repetir até sair o nome desejado, mas não impede; todos os sorteios ficam no histórico.
-3. O vencedor é o setor que fica sob a seta no ângulo final. O servidor grava o sorteio e devolve a rotação total e a duração do giro (`3 × rotação / velocidade`).
-4. O navegador só anima: a roleta parte da velocidade do gesto e perde velocidade devagar, com o último trecho bem lento. A seta se dobra contra cada pino que se aproxima e é solta quando ele passa.
+3. O vencedor é o setor que fica sob a seta no ângulo final. O servidor grava o sorteio e devolve o modo, a rotação total e a duração do giro.
+4. O modo é sorteado à parte (fonte criptográfica) e define o caminho até o ponto de parada:
+
+   | `spinMode` | Rotação total | Duração |
+   | --- | --- | --- |
+   | `normal` | a do passo 2 | `3 × rotação / velocidade` |
+   | `turbo` | a do passo 2 mais voltas inteiras | 5 s acelerando e 0,8 s freando |
+   | `respin` | a do passo 2 mais 540° | a do normal mais 3,5 s |
+   | `reverse` | a do passo 2 | `3 × (rotação + um setor) / velocidade` mais 1,5 s |
+
+5. O navegador só anima: a roleta parte da velocidade do gesto e segue o caminho do modo. A seta se dobra contra cada pino que se aproxima e é solta quando ele passa.
 
 Se a lista de pessoas mudou entre o clique e a resposta, o servidor recusa (`409 PARTICIPANTS_CHANGED`) e a tela pede para girar de novo.
 
@@ -111,7 +129,7 @@ Respostas de erro têm o formato `{"error": "CODIGO"}`.
 | `PATCH /api/people/{id}` | Ativa ou desativa: `{"active": false}`. |
 | `DELETE /api/people/{id}` | Remove (some das listas, histórico mantido). |
 | `GET /api/draws?limit=10` | Últimos sorteios, do mais novo para o mais antigo. |
-| `POST /api/draws` | Sorteia: `{"releaseVelocity", "restAngle", "participantIds"}`. Erros: `INVALID_VELOCITY`, `INVALID_ANGLE`, `PARTICIPANTS_CHANGED`, `NOT_ENOUGH_PEOPLE`, `SPIN_IN_PROGRESS` (409, giro em andamento) e `DRAW_COOLDOWN` (429, dentro dos 10 s depois do giro; traz `retryAfterMs` e o cabeçalho `Retry-After`). |
+| `POST /api/draws` | Sorteia: `{"releaseVelocity", "restAngle", "participantIds"}`. O campo opcional `spinMode` escolhe o modo de giro; sem ele, o modo é sorteado. Erros: `INVALID_VELOCITY`, `INVALID_ANGLE`, `INVALID_MODE`, `PARTICIPANTS_CHANGED`, `NOT_ENOUGH_PEOPLE`, `SPIN_IN_PROGRESS` (409, giro em andamento) e `DRAW_COOLDOWN` (429, dentro dos 10 s depois do giro; traz `retryAfterMs` e o cabeçalho `Retry-After`). |
 | `GET /api/sounds` | Lista os sons da pasta `sons`: `[{"file": "palmas.mp3", "name": "palmas"}]`. |
 | `POST /api/sounds` | Envia um som (formulário com o campo `file`: mp3, wav ou ogg, até 5 MB). Erros: `INVALID_NAME`, `INVALID_SOUND`, `SOUND_TOO_LARGE`, `NAME_TAKEN`. |
 | `GET /api/sounds/{file}` | Devolve o arquivo de áudio. |
@@ -129,7 +147,8 @@ terminal.go    abre um terminal quando o binário é aberto sem um
 web/           tela (HTML, CSS e JS puro com canvas)
   logic.js     lógica da roleta, sem DOM (é o que os testes de Node cobrem)
   app.js       desenho no canvas e eventos do mouse
-  sound.js     o "tic" de cada pino, o som do sorteio e o volume (Web Audio)
+  smoke.js     fumaça do modo turbo (canvas)
+  sound.js     o "tic" de cada pino, a derrapagem, o som do sorteio e o volume (Web Audio)
 webtest/       testes da lógica da tela (Node)
 *_test.go      testes do servidor
 ```

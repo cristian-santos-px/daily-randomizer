@@ -96,3 +96,27 @@ func TestFirstDrawEverHasNoCooldown(t *testing.T) {
 		t.Fatalf("first draw: status %d body %v", status, out)
 	}
 }
+
+func TestCooldownStartsWhenEachSpinModeEnds(t *testing.T) {
+	for _, mode := range spinModes {
+		t.Run(mode, func(t *testing.T) {
+			e := newEnv(t)
+			ids := e.addPeople("Ana", "Bia", "Caio")
+			e.mode = mode
+			status, out := e.draw(1300, 0, ids...)
+			if status != 201 || out["spinMode"] != mode {
+				t.Fatalf("status %d body %v, want 201 with spinMode %s", status, out, mode)
+			}
+			e.advance(time.Duration(out["spinDurationMs"].(float64))*time.Millisecond - time.Millisecond)
+			status, out = e.draw(1300, 0, ids...)
+			assertError(t, status, out, 409, "SPIN_IN_PROGRESS")
+			e.advance(time.Millisecond)
+			status, out = e.draw(1300, 0, ids...)
+			assertError(t, status, out, 429, "DRAW_COOLDOWN")
+			e.advance(drawCooldown)
+			if status, out = e.draw(1300, 0, ids...); status != 201 {
+				t.Fatalf("after the cooldown: status %d body %v, want 201", status, out)
+			}
+		})
+	}
+}

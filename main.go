@@ -82,7 +82,7 @@ func main() {
 		fail(err, detached)
 	}
 	log.Printf("roleta da daily em http://%s", ln.Addr())
-	server := &http.Server{Handler: NewHandler(store, cryptoSecret, time.Now, cfg.soundsDir), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: NewHandler(store, cryptoSecret, cryptoMode, time.Now, cfg.soundsDir), ReadHeaderTimeout: 5 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(ln) }()
 	select {

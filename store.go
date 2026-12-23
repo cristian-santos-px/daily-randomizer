@@ -68,6 +68,7 @@ type DrawResult struct {
 	DrawRow
 	TotalRotation  float64 `json:"totalRotation"`
 	SpinDurationMs int64   `json:"spinDurationMs"`
+	SpinMode       string  `json:"spinMode"`
 }
 
 type DrawInput struct {
@@ -75,6 +76,7 @@ type DrawInput struct {
 	RestAngle      float64
 	ParticipantIDs []int64
 	Secret         float64
+	Mode           string
 	Now            time.Time
 }
 
@@ -284,8 +286,7 @@ func (s *Store) CreateDraw(in DrawInput) (DrawResult, error) {
 		return DrawResult{}, ErrParticipantsChanged
 	}
 	velocity := clampVelocity(in.Velocity)
-	total := totalRotation(velocity, in.Secret)
-	duration := spinDurationMs(total, velocity)
+	total, duration := planSpin(in.Mode, velocity, in.Secret, len(active))
 	winner := active[winnerIndex(in.RestAngle, total, len(active))]
 	endsAt := drawnAt.Add(time.Duration(duration) * time.Millisecond)
 	res, err := tx.Exec(`
@@ -306,6 +307,7 @@ func (s *Store) CreateDraw(in DrawInput) (DrawResult, error) {
 		DrawRow:        DrawRow{ID: id, PersonID: winner.ID, PersonName: winner.Name, DrawnAt: drawnAt.Format(timeLayout)},
 		TotalRotation:  total,
 		SpinDurationMs: duration,
+		SpinMode:       in.Mode,
 	}, nil
 }
 

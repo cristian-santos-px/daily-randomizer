@@ -1,5 +1,16 @@
 export const MIN_VELOCITY = 180;
+export const MAX_VELOCITY = 3600;
 export const BUTTON_VELOCITY = 1300;
+export const TURBO_BRAKE_MS = 800;
+export const STRAIN_START_MS = 2500;
+export const BLUR_START_SPEED = 1500;
+export const BLUR_FULL_SPEED = 3500;
+export const BLUR_MAX = 180;
+const EXPOSURE_SECONDS = 1 / 60;
+export const RESPIN_ROTATION = 540;
+export const RESPIN_MS = 3500;
+export const REVERSE_MS = 1500;
+export const MODE_KEYS = { 1: 'normal', 2: 'turbo', 3: 'respin', 4: 'reverse' };
 export const IDLE_SPEED = 10;
 export const CONFETTI_MS = 4000;
 export const RELEASE_WINDOW_MS = 100;
@@ -78,9 +89,54 @@ export function releaseVelocity(samples, now) {
   return elapsed > 0 ? (delta * 1000) / elapsed : 0;
 }
 
-export function spinAngle(spin, elapsedMs) {
-  const s = spin.durationMs > 0 ? Math.min(Math.max(elapsedMs / spin.durationMs, 0), 1) : 1;
-  return spin.restAngle + spin.totalRotation * (1 - (1 - s) ** 5 * (1 + 2 * s));
+const progress = (elapsedMs, durationMs) => (durationMs > 0 ? Math.min(Math.max(elapsedMs / durationMs, 0), 1) : 1);
+const slowDown = (s) => 1 - (1 - s) ** 5 * (1 + 2 * s);
+const startAndStop = (s) => 1 - (1 - s) ** 4 * (1 + 4 * s);
+
+function twoLegs(first, second, secondMs, spin, elapsedMs) {
+  const firstMs = spin.durationMs - secondMs;
+  return first * slowDown(progress(elapsedMs, firstMs)) + second * startAndStop(progress(elapsedMs - firstMs, secondMs));
+}
+
+function turboTravel(spin, elapsedMs) {
+  const accel = (spin.durationMs - TURBO_BRAKE_MS) / 1000;
+  const brake = TURBO_BRAKE_MS / 1000;
+  const start = spin.velocity;
+  const peak = (2 * spin.totalRotation - start * accel) / (accel + brake);
+  const t = Math.max(elapsedMs, 0) / 1000;
+  if (t < accel) return start * t + ((peak - start) * t * t) / (2 * accel);
+  const left = accel + brake - t;
+  return spin.totalRotation - (peak * left * left) / (2 * brake);
+}
+
+function spinTravel(spin, elapsedMs) {
+  const { mode, totalRotation } = spin;
+  if (elapsedMs >= spin.durationMs) return totalRotation;
+  const direction = Math.sign(totalRotation);
+  if (mode === 'turbo') return turboTravel(spin, elapsedMs);
+  if (mode === 'respin') {
+    const second = direction * RESPIN_ROTATION;
+    return twoLegs(totalRotation - second, second, RESPIN_MS, spin, elapsedMs);
+  }
+  if (mode === 'reverse') {
+    const back = direction * spin.sectorSize;
+    return twoLegs(totalRotation + back, -back, REVERSE_MS, spin, elapsedMs);
+  }
+  return totalRotation * slowDown(progress(elapsedMs, spin.durationMs));
+}
+
+export const spinAngle = (spin, elapsedMs) => spin.restAngle + spinTravel(spin, elapsedMs);
+
+export function turboStrain(spin, elapsedMs) {
+  if (spin.mode !== 'turbo') return 0;
+  const brakeAt = spin.durationMs - TURBO_BRAKE_MS;
+  if (elapsedMs < brakeAt) return progress(elapsedMs - STRAIN_START_MS, brakeAt - STRAIN_START_MS);
+  return 1 - progress(elapsedMs - brakeAt, TURBO_BRAKE_MS);
+}
+
+export function blurArc(speed) {
+  const amount = Math.min(Math.max((Math.abs(speed) - BLUR_START_SPEED) / (BLUR_FULL_SPEED - BLUR_START_SPEED), 0), 1);
+  return Math.sign(speed) * Math.min(Math.abs(speed) * EXPOSURE_SECONDS * amount, BLUR_MAX);
 }
 
 export const backingSize = (cssSize, pixelRatio) => Math.round(cssSize * (pixelRatio || 1));
@@ -246,12 +302,16 @@ export class Wheel {
     this.lastPointer = 0;
     this.travel = 0;
     this.sentRest = 0;
+    this.sentVelocity = 0;
+    this.chosenMode = null;
     this.requestsMade = 0;
     this.arrow = 0;
     this.arrowSpeed = 0;
     this.direction = 1;
     this.winnerId = null;
     this.pinsPassed = 0;
+    this.speed = 0;
+    this.brakeStarted = false;
     this.cooldown = 0;
   }
 
@@ -295,6 +355,16 @@ export class Wheel {
     return passed;
   }
 
+  takeBrake() {
+    const started = this.brakeStarted;
+    this.brakeStarted = false;
+    return started;
+  }
+
+  turboSpinning() {
+    return this.phase === 'girando' && this.spin.mode === 'turbo';
+  }
+
   arrowTarget() {
     const pins = this.activeCount();
     if (pins < 2 || this.phase === 'celebrando') return 0;
@@ -324,8 +394,13 @@ export class Wheel {
     if (this.phase === 'parada' && this.enabled()) {
       this.moveTo(this.raw + (IDLE_SPEED * dtMs) / 1000);
     } else if (this.phase === 'girando') {
+      const before = this.raw;
+      const brakeAt = this.spin.durationMs - TURBO_BRAKE_MS;
+      const wasAccelerating = this.elapsed < brakeAt;
       this.elapsed += dtMs;
       this.moveTo(this.spin.baseRaw + spinAngle(this.spin, this.elapsed) - this.spin.restAngle);
+      if (dtMs > 0) this.speed = ((this.raw - before) * 1000) / dtMs;
+      if (this.turboSpinning() && wasAccelerating && this.elapsed >= brakeAt && this.elapsed < this.spin.durationMs) this.brakeStarted = true;
       if (this.elapsed >= this.spin.durationMs) this.finishSpin();
     }
     this.stepArrow(dtMs);
@@ -376,15 +451,27 @@ export class Wheel {
     this.notice = null;
     this.requestsMade += 1;
     this.sentRest = mod360(this.raw);
-    return { releaseVelocity: velocity, restAngle: this.sentRest, participantIds: sectors(this.people).map((s) => s.id) };
+    this.sentVelocity = Math.sign(velocity) * Math.min(Math.abs(velocity), MAX_VELOCITY);
+    const payload = { releaseVelocity: velocity, restAngle: this.sentRest, participantIds: sectors(this.people).map((s) => s.id) };
+    return this.chosenMode ? { ...payload, spinMode: this.chosenMode } : payload;
   }
 
   drawSucceeded(response) {
     if (this.phase !== 'aguardando') return;
     this.phase = 'girando';
+    this.chosenMode = null;
     this.result = response;
     this.elapsed = 0;
-    this.spin = { baseRaw: this.raw, restAngle: this.sentRest, totalRotation: response.totalRotation, durationMs: response.spinDurationMs };
+    this.speed = 0;
+    this.spin = {
+      baseRaw: this.raw,
+      restAngle: this.sentRest,
+      totalRotation: response.totalRotation,
+      durationMs: response.spinDurationMs,
+      mode: response.spinMode,
+      velocity: this.sentVelocity,
+      sectorSize: 360 / this.activeCount(),
+    };
   }
 
   drawFailed(failure) {
@@ -422,6 +509,7 @@ export class Wheel {
 
   key(name) {
     if (name === 'Escape') this.closeOverlay();
+    if (Object.hasOwn(MODE_KEYS, name)) this.chosenMode = MODE_KEYS[name];
   }
 
   view() {
@@ -431,6 +519,8 @@ export class Wheel {
       arrow: this.arrow,
       winnerId: this.winnerId,
       phase: this.phase,
+      blur: this.turboSpinning() ? blurArc(this.speed) : 0,
+      strain: this.turboSpinning() ? turboStrain(this.spin, this.elapsed) : 0,
       sectors: sectors(this.people),
       drawDisabled: !(this.phase === 'parada' && enabled) || this.cooldown > 0,
       notice: this.noticeText(enabled),

@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,12 +28,13 @@ const (
 type api struct {
 	store     *Store
 	secret    func() float64
+	mode      func() string
 	now       func() time.Time
 	soundsDir string
 }
 
-func NewHandler(store *Store, secret func() float64, now func() time.Time, soundsDir string) http.Handler {
-	a := &api{store: store, secret: secret, now: now, soundsDir: soundsDir}
+func NewHandler(store *Store, secret func() float64, mode func() string, now func() time.Time, soundsDir string) http.Handler {
+	a := &api{store: store, secret: secret, mode: mode, now: now, soundsDir: soundsDir}
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		panic(err)
@@ -203,6 +205,7 @@ func (a *api) createDraw(w http.ResponseWriter, r *http.Request) {
 		ReleaseVelocity *float64 `json:"releaseVelocity"`
 		RestAngle       *float64 `json:"restAngle"`
 		ParticipantIDs  *[]int64 `json:"participantIds"`
+		SpinMode        string   `json:"spinMode"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
@@ -219,11 +222,20 @@ func (a *api) createDraw(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_ANGLE")
 		return
 	}
+	mode := body.SpinMode
+	if mode == "" {
+		mode = a.mode()
+	}
+	if !slices.Contains(spinModes, mode) {
+		writeError(w, http.StatusBadRequest, "INVALID_MODE")
+		return
+	}
 	result, err := a.store.CreateDraw(DrawInput{
 		Velocity:       *body.ReleaseVelocity,
 		RestAngle:      *body.RestAngle,
 		ParticipantIDs: *body.ParticipantIDs,
 		Secret:         a.secret(),
+		Mode:           mode,
 		Now:            a.now(),
 	})
 	if cooldown, ok := errors.AsType[*CooldownError](err); ok {

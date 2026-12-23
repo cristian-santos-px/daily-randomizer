@@ -17,6 +17,7 @@ type env struct {
 	handler   http.Handler
 	now       time.Time
 	secret    float64
+	mode      string
 	soundsDir string
 }
 
@@ -27,8 +28,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	e := &env{t: t, store: store, now: time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC), soundsDir: filepath.Join(t.TempDir(), "sons")}
-	e.handler = NewHandler(store, func() float64 { return e.secret }, func() time.Time { return e.now }, e.soundsDir)
+	e := &env{t: t, store: store, mode: modeNormal, now: time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC), soundsDir: filepath.Join(t.TempDir(), "sons")}
+	e.handler = NewHandler(store, func() float64 { return e.secret }, func() string { return e.mode }, func() time.Time { return e.now }, e.soundsDir)
 	return e
 }
 

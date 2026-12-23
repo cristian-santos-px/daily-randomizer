@@ -1,5 +1,6 @@
 import { MESSAGES, DEFAULT_RESULT_SOUND, parseSound, soundLevel, setVolume, toggleMute, soundChoices, parseResultSound, uploadSound, Wheel, pointerAngle, sendDraw, confettiAlive, confettiAlpha, pinAngles, backingSize, sectorColors, labelColor, mixColor, PALETTE, GRADIENT_INNER_BLACK, GRADIENT_OUTER_WHITE } from './logic.js';
-import { unlockSound, playTick, setSoundLevel, playResultSound, loadSound, RESULT_PRESETS } from './sound.js';
+import { createSmoke } from './smoke.js';
+import { unlockSound, playTick, playSkid, setSoundLevel, playResultSound, loadSound, RESULT_PRESETS } from './sound.js';
 
 const wheel = new Wheel();
 const canvas = document.getElementById('wheel');
@@ -24,7 +25,11 @@ const C = SIZE / 2;
 const RIM = 270;
 const R = 244;
 const BULBS = 28;
+const FACE = R + 8;
+const BLUR_PASSES = 5;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const faceCopy = document.createElement('canvas');
+const smoke = createSmoke(document.getElementById('smoke'));
 
 function fitCanvas() {
   const pixels = backingSize(SIZE, window.devicePixelRatio);
@@ -167,6 +172,26 @@ function drawPins(view) {
   });
 }
 
+function blurFace(arc) {
+  if (arc === 0) return;
+  faceCopy.width = canvas.width;
+  faceCopy.height = canvas.height;
+  const copy = faceCopy.getContext('2d');
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, FACE, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.globalAlpha = 0.5;
+  for (let pass = 1; pass <= BLUR_PASSES; pass += 1) {
+    copy.drawImage(canvas, 0, 0);
+    ctx.save();
+    ctx.rotate((-arc * RAD) / 2 ** pass);
+    ctx.drawImage(faceCopy, -C, -C, SIZE, SIZE);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function drawHub() {
   const ring = ctx.createLinearGradient(-30, -30, 30, 30);
   ring.addColorStop(0, '#fff1b8');
@@ -223,6 +248,7 @@ function drawWheel(view, now) {
   drawRim(view.phase, now);
   drawSectors(view, now);
   drawPins(view);
+  blurFace(view.blur);
   drawHub();
   ctx.restore();
   drawArrow(view.arrow);
@@ -524,17 +550,34 @@ drawButton.addEventListener('click', () => {
   submit(wheel.press());
 });
 document.getElementById('overlay-close').addEventListener('click', () => wheel.closeOverlay());
-document.addEventListener('keydown', (event) => wheel.key(event.key));
+document.addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.target === resultSelect) return;
+  wheel.key(event.key);
+});
+
+function stepSmoke(dtMs, strain) {
+  if (reduceMotion) return;
+  const rect = canvas.getBoundingClientRect();
+  smoke(dtMs, strain, {
+    x: rect.left + rect.width / 2,
+    y: rect.top + rect.height / 2,
+    radius: (rect.width * R) / SIZE,
+    direction: wheel.direction,
+  });
+}
 
 let lastFrame = performance.now();
 let lastPanels = '';
 let overlayWasOpen = false;
 function frame(now) {
-  wheel.tick(now - lastFrame);
+  const dtMs = now - lastFrame;
+  wheel.tick(dtMs);
   lastFrame = now;
   if (wheel.takePinsPassed() > 0) playTick();
+  if (wheel.takeBrake()) playSkid();
   const view = wheel.view();
   drawWheel(view, now);
+  stepSmoke(dtMs, view.strain);
   const panels = JSON.stringify([view.drawDisabled, view.notice, view.history, view.overlay]);
   if (panels !== lastPanels) {
     lastPanels = panels;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RESULT_PRESETS } from '../web/sound.js';
-import { COOLDOWN_MS, DEFAULT_RESULT_SOUND, MAX_SOUND_BYTES, MESSAGES, soundChoices, parseResultSound, soundUploadError, uploadSound, DEFAULT_SOUND, parseSound, soundLevel, setVolume, toggleMute, Wheel, sectorUnderPointer, releaseVelocity, spinAngle, formatDrawTime, peopleRows, addPersonError, sendDraw, removePerson, confettiAlive, pinAngles, backingSize, sectorColors, labelColor, contrastRatio, confettiAlpha, mixColor, PALETTE, INK, GRADIENT_INNER_BLACK, GRADIENT_OUTER_WHITE, CONFETTI_MS } from '../web/logic.js';
+import { turboStrain, blurArc, BLUR_MAX, TURBO_BRAKE_MS, RESPIN_MS, REVERSE_MS, COOLDOWN_MS, DEFAULT_RESULT_SOUND, MAX_SOUND_BYTES, MESSAGES, soundChoices, parseResultSound, soundUploadError, uploadSound, DEFAULT_SOUND, parseSound, soundLevel, setVolume, toggleMute, Wheel, sectorUnderPointer, releaseVelocity, spinAngle, formatDrawTime, peopleRows, addPersonError, sendDraw, removePerson, confettiAlive, pinAngles, backingSize, sectorColors, labelColor, contrastRatio, confettiAlpha, mixColor, PALETTE, INK, GRADIENT_INNER_BLACK, GRADIENT_OUTER_WHITE, CONFETTI_MS } from '../web/logic.js';
 
 const person = (id, name, active = true) => ({ id, name, active });
 const twoPeople = () => [person(1, 'Ana'), person(2, 'Bia')];
@@ -790,4 +790,147 @@ test('recusa por intervalo sem o tempo restante cai no aviso genérico', async (
   await sendDraw(wheel, payload, refused);
   assert.equal(wheel.view().notice, MESSAGES.drawFailed);
   assert.equal(wheel.view().drawDisabled, false);
+});
+
+const spinCases = [2, 3, 10].flatMap((count) => [1, -1].map((direction) => ({ count, direction })));
+const modeSpin = (mode, { count, direction }) => {
+  const sectorSize = 360 / count;
+  const plans = {
+    normal: { total: 3000, durationMs: 6923 },
+    turbo: { total: 24500, durationMs: 5800 },
+    respin: { total: 3540, durationMs: 6923 + RESPIN_MS },
+    reverse: { total: 3000, durationMs: Math.round((3000 * (3000 + sectorSize)) / 1300) + REVERSE_MS },
+  };
+  const { total, durationMs } = plans[mode];
+  return { mode, restAngle: 40, totalRotation: direction * total, durationMs, velocity: direction * 1300, sectorSize };
+};
+const speedAt = (spin, t) => Math.abs(spinAngle(spin, t + 0.5) - spinAngle(spin, t - 0.5)) * 1000;
+const personAt = (count, angle) => sectorUnderPointer(Array.from({ length: count }, (_, i) => ({ id: i })), angle);
+
+test('todo modo parte do repouso na velocidade do gesto, não salta e termina no ponto do servidor', () => {
+  ['normal', 'turbo', 'respin', 'reverse'].forEach((mode) => {
+    spinCases.forEach((item) => {
+      const spin = modeSpin(mode, item);
+      assert.equal(spinAngle(spin, 0), 40);
+      assert.ok(Math.abs(speedAt(spin, 0.5) - 1300) < 5, mode);
+      for (let t = 1; t <= spin.durationMs; t += 1) {
+        assert.ok(Math.abs(spinAngle(spin, t) - spinAngle(spin, t - 1)) < 8, `${mode} salta em ${t} ms`);
+      }
+      assert.equal(spinAngle(spin, spin.durationMs), 40 + spin.totalRotation);
+    });
+  });
+});
+
+test('turbo acelera por 5 s e freia em 800 ms', () => {
+  spinCases.forEach((item) => {
+    const spin = modeSpin('turbo', item);
+    for (let t = 100; t < 5000; t += 100) assert.ok(speedAt(spin, t) > speedAt(spin, t - 50));
+    assert.ok(speedAt(spin, 4999) > 7000);
+    assert.equal(spin.durationMs - TURBO_BRAKE_MS, 5000);
+    assert.ok(speedAt(spin, spin.durationMs - 1) < 20);
+  });
+});
+
+test('segundo giro quase para em outro nome e gira de novo', () => {
+  spinCases.forEach((item) => {
+    const spin = modeSpin('respin', item);
+    const pause = spin.durationMs - RESPIN_MS;
+    assert.ok(speedAt(spin, pause) < 1);
+    assert.ok(speedAt(spin, pause + RESPIN_MS / 4) > 300);
+    assert.notEqual(personAt(item.count, spinAngle(spin, pause)), personAt(item.count, spinAngle(spin, spin.durationMs)));
+  });
+});
+
+test('volta passa para o vizinho e retorna no sentido contrário', () => {
+  spinCases.forEach((item) => {
+    const spin = modeSpin('reverse', item);
+    const turn = spin.durationMs - REVERSE_MS;
+    const winner = personAt(item.count, spinAngle(spin, spin.durationMs));
+    const neighbour = (winner - item.direction + item.count) % item.count;
+    assert.ok(speedAt(spin, turn) < 1);
+    assert.equal(personAt(item.count, spinAngle(spin, turn)), neighbour);
+    assert.ok((spinAngle(spin, turn + 500) - spinAngle(spin, turn)) * item.direction < 0);
+  });
+});
+
+test('a roleta usa o modo que o servidor mandou', () => {
+  const wheel = readyWheel(fourPeople());
+  wheel.press();
+  wheel.drawSucceeded(response({ totalRotation: 3000, spinDurationMs: 8631, spinMode: 'reverse' }));
+  wheel.tick(8631 - REVERSE_MS);
+  assert.ok(Math.abs(wheel.raw - 3090) < 0.01);
+  assert.equal(wheel.view().overlay, null);
+  wheel.tick(REVERSE_MS);
+  assert.equal(wheel.raw, 3000);
+  assert.equal(wheel.view().phase, 'celebrando');
+});
+
+test('esforço do turbo cresce até a freada, some no fim e não existe nos outros modos', () => {
+  const spin = modeSpin('turbo', spinCases[0]);
+  assert.equal(turboStrain(spin, 0), 0);
+  assert.equal(turboStrain(spin, 2500), 0);
+  assert.equal(turboStrain(spin, 3750), 0.5);
+  assert.equal(turboStrain(spin, 5000), 1);
+  assert.equal(turboStrain(spin, 5400), 0.5);
+  assert.equal(turboStrain(spin, 5800), 0);
+  ['normal', 'respin', 'reverse'].forEach((mode) => assert.equal(turboStrain(modeSpin(mode, spinCases[0]), 5000), 0));
+});
+
+test('borrão só aparece em alta velocidade, segue o sentido e tem teto', () => {
+  assert.equal(blurArc(1300), 0);
+  assert.equal(Math.round(blurArc(7200)), 120);
+  assert.equal(Math.round(blurArc(-7200)), -120);
+  assert.equal(blurArc(99999), BLUR_MAX);
+});
+
+test('freada do turbo avisa uma vez, nos dois sentidos, e os outros modos não avisam nem borram', () => {
+  const play = (mode, velocity) => {
+    const wheel = readyWheel(fourPeople());
+    const { totalRotation, durationMs } = modeSpin(mode, { count: 4, direction: Math.sign(velocity) });
+    wheel.request(velocity);
+    wheel.drawSucceeded(response({ totalRotation, spinDurationMs: durationMs, spinMode: mode }));
+    const brakes = [];
+    let blurred = false;
+    for (let t = 16; t <= durationMs + 100; t += 16) {
+      wheel.tick(16);
+      if (wheel.takeBrake()) brakes.push(t);
+      if (wheel.view().blur !== 0) blurred = true;
+    }
+    assert.equal(wheel.view().blur, 0);
+    assert.equal(wheel.view().strain, 0);
+    return { brakes, blurred };
+  };
+  [1300, -1300].forEach((velocity) => {
+    assert.deepEqual(play('turbo', velocity), { brakes: [5008], blurred: true });
+    ['normal', 'respin', 'reverse'].forEach((mode) => assert.deepEqual(play(mode, velocity), { brakes: [], blurred: false }));
+  });
+});
+
+test('teclas 1 a 4 escolhem o modo só do próximo giro', () => {
+  ['normal', 'turbo', 'respin', 'reverse'].forEach((mode, index) => {
+    const wheel = readyWheel();
+    wheel.key(String(index + 1));
+    assert.equal(wheel.press().spinMode, mode);
+    wheel.drawSucceeded(response({ spinMode: mode }));
+    wheel.tick(2000);
+    wheel.closeOverlay();
+    wheel.tick(COOLDOWN_MS);
+    assert.equal('spinMode' in wheel.press(), false);
+  });
+});
+
+test('modo escolhido: vale a última tecla, serve no arrasto, sobrevive à falha e ao giro em andamento', () => {
+  const wheel = readyWheel();
+  wheel.key('2');
+  wheel.key('4');
+  ['5', '0', 'a'].forEach((name) => wheel.key(name));
+  assert.equal(drag(wheel, [[0, 0], [30, 50], [60, 100]]).spinMode, 'reverse');
+  wheel.drawFailed({ network: true });
+  assert.equal(wheel.press().spinMode, 'reverse');
+  wheel.drawSucceeded(response({ spinMode: 'reverse' }));
+  wheel.key('3');
+  wheel.tick(2000);
+  wheel.closeOverlay();
+  wheel.tick(COOLDOWN_MS);
+  assert.equal(wheel.press().spinMode, 'respin');
 });

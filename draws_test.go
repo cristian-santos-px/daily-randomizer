@@ -83,7 +83,7 @@ func TestDrawResponseHasNoSecretField(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	want := []string{"drawnAt", "id", "personId", "personName", "spinDurationMs", "totalRotation"}
+	want := []string{"drawnAt", "id", "personId", "personName", "spinDurationMs", "spinMode", "totalRotation"}
 	if fmt.Sprint(keys) != fmt.Sprint(want) {
 		t.Fatalf("response keys %v, want %v", keys, want)
 	}
@@ -355,5 +355,28 @@ func TestNoClientInputPinsTheWinner(t *testing.T) {
 				t.Errorf("rest %v velocity %v: secrets spread over the turn gave %d winners, want 6", rest, velocity, len(winners))
 			}
 		}
+	}
+}
+
+func TestDrawUsesTheRequestedModeAndDrawsOneOtherwise(t *testing.T) {
+	e := newEnv(t)
+	ids := e.addPeople("Ana", "Bia")
+	e.mode = modeReverse
+	draw := func(mode string) (int, map[string]any) {
+		return e.object("POST", "/api/draws", mustJSON(map[string]any{"releaseVelocity": 1300, "restAngle": 0, "participantIds": ids, "spinMode": mode}))
+	}
+	for _, c := range []struct{ asked, want string }{
+		{modeNormal, modeNormal}, {modeTurbo, modeTurbo}, {modeRespin, modeRespin}, {modeReverse, modeReverse}, {"", modeReverse},
+	} {
+		if status, out := draw(c.asked); status != 201 || out["spinMode"] != c.want {
+			t.Fatalf("asked %q: status %d body %v, want spinMode %s", c.asked, status, out, c.want)
+		}
+		e.advance(time.Minute)
+	}
+	before := len(e.list("/api/draws"))
+	status, out := draw("foguete")
+	assertError(t, status, out, 400, "INVALID_MODE")
+	if after := len(e.list("/api/draws")); after != before {
+		t.Fatalf("refused draw changed the history from %d to %d", before, after)
 	}
 }

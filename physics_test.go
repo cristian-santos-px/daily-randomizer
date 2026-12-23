@@ -100,3 +100,63 @@ func TestWinnerIndexKeepsTheMeaningOfRestAngleInsideOneTurn(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanSpin(t *testing.T) {
+	cases := []struct {
+		mode         string
+		velocity     float64
+		wantTotal    float64
+		wantDuration int64
+	}{
+		{modeNormal, 600, 700, 3500},
+		{modeNormal, -600, -700, 3500},
+		{modeTurbo, 600, 20860, 5800},
+		{modeTurbo, -600, -20860, 5800},
+		{modeRespin, 600, 1240, 7000},
+		{modeRespin, -600, -1240, 7000},
+		{modeReverse, 600, 700, 5450},
+		{modeReverse, -600, -700, 5450},
+	}
+	for _, c := range cases {
+		total, duration := planSpin(c.mode, c.velocity, 100, 4)
+		if math.Abs(total-c.wantTotal) > 1e-9 || duration != c.wantDuration {
+			t.Errorf("planSpin(%s, %v) = %v, %d, want %v, %d", c.mode, c.velocity, total, duration, c.wantTotal, c.wantDuration)
+		}
+	}
+}
+
+func TestEverySpinModeGivesEveryoneTheSameChance(t *testing.T) {
+	const perPerson = 100
+	for _, mode := range spinModes {
+		for _, n := range []int{2, 3, 10} {
+			for _, velocity := range []float64{180, 1300, 3600, -180, -1300, -3600} {
+				wins := make([]int, n)
+				for k := 0; k < n*perPerson; k++ {
+					secret := (float64(k) + 0.5) * 360 / float64(n*perPerson)
+					total, _ := planSpin(mode, velocity, secret, n)
+					wins[winnerIndex(12.3, total, n)]++
+				}
+				for i, got := range wins {
+					if got < perPerson-1 || got > perPerson+1 {
+						t.Errorf("%s n %d velocity %v: person %d won %d times, want %d", mode, n, velocity, i, got, perPerson)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestCryptoModeSpreadsEvenly(t *testing.T) {
+	seen := map[string]int{}
+	for i := 0; i < 8000; i++ {
+		seen[cryptoMode()]++
+	}
+	for _, mode := range spinModes {
+		if seen[mode] < 1700 || seen[mode] > 2300 {
+			t.Errorf("mode %s came up %d times in 8000, want about 2000", mode, seen[mode])
+		}
+	}
+	if len(seen) != len(spinModes) {
+		t.Errorf("got modes %v, want only %v", seen, spinModes)
+	}
+}
